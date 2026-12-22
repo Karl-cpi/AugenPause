@@ -1,0 +1,30 @@
+name: AugenPause
+
+on:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest -v
+      - name: App starten und prüfen, dass sie läuft
+        shell: pwsh
+        run: |
+          $app = Start-Process python -ArgumentList "main.py","--testmodus" -PassThru -NoNewWindow
+          Start-Sleep 10
+          if ($app.HasExited) { throw "App wurde unerwartet beendet: $($app.ExitCode)" }
+          if (-not (Test-Path "$env:LOCALAPPDATA\AugenPause\augenpause-test.db")) { throw "Datenbank fehlt" }
+          $zweite = Start-Process python -ArgumentList "main.py","--testmodus" -PassThru -NoNewWindow
+          if (-not $zweite.WaitForExit(10000)) { throw "Zweiter Start wurde nicht beendet" }
+          if ($app.HasExited) { throw "App wurde durch den zweiten Start beendet" }
+          Stop-Process -Id $app.Id
