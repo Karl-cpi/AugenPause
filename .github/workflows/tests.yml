@@ -7,9 +7,9 @@ permissions:
   contents: read
 
 jobs:
-  tests:
+  windows:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -17,14 +17,29 @@ jobs:
           python-version: "3.13"
       - run: pip install -r requirements-dev.txt
       - run: python -m pytest -v
-      - name: App starten und prüfen, dass sie läuft
+      - name: .exe bauen
+        run: |
+          pyinstaller --noconfirm augenpause.spec
+          copy "bau\AugenPause Testmodus.bat" dist
+      - name: .exe starten und prüfen, dass sie läuft
         shell: pwsh
         run: |
-          $app = Start-Process python -ArgumentList "main.py","--testmodus" -PassThru -NoNewWindow
-          Start-Sleep 10
-          if ($app.HasExited) { throw "App wurde unerwartet beendet: $($app.ExitCode)" }
-          if (-not (Test-Path "$env:LOCALAPPDATA\AugenPause\augenpause-test.db")) { throw "Datenbank fehlt" }
-          $zweite = Start-Process python -ArgumentList "main.py","--testmodus" -PassThru -NoNewWindow
-          if (-not $zweite.WaitForExit(10000)) { throw "Zweiter Start wurde nicht beendet" }
-          if ($app.HasExited) { throw "App wurde durch den zweiten Start beendet" }
-          Stop-Process -Id $app.Id
+          function Warte($bedingung, $sekunden) {
+            for ($i = 0; $i -lt $sekunden * 2; $i++) { if (& $bedingung) { return $true }; Start-Sleep -Milliseconds 500 }
+            return $false
+          }
+          $exe = "dist\AugenPause.exe"
+          $app = Start-Process $exe -ArgumentList "--testmodus" -PassThru
+          $db = "$env:LOCALAPPDATA\AugenPause\augenpause-test.db"
+          if (-not (Warte { Test-Path $db } 40)) { throw "Datenbank fehlt" }
+          if (-not (Warte { (Get-Process AugenPause).MainWindowTitle -contains "AugenPause" } 20)) { throw "Fenster fehlt" }
+          $zweite = Start-Process $exe -ArgumentList "--testmodus" -PassThru
+          if (-not $zweite.WaitForExit(30000)) { throw "Zweiter Start wurde nicht beendet" }
+          if ($app.HasExited) { throw "App wurde beendet: $($app.ExitCode)" }
+          "Größe: {0:N0} MB" -f ((Get-Item $exe).Length / 1MB)
+          Stop-Process -Name AugenPause
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AugenPause-Windows
+          path: dist/
+          if-no-files-found: error

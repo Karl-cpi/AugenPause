@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from PySide6.QtWidgets import QCheckBox, QComboBox, QFormLayout, QSpinBox
+from PySide6.QtWidgets import QComboBox, QFormLayout, QSpinBox
 
+from ...daten.speicher import AUGENPAUSE, LANGE_PAUSE
 from ...steuerung import Steuerung
-from ..bausteine import Karte, Seite, beschriftung
+from ..bausteine import Kaestchen, Karte, Seite, beschriftung, ohne_mausrad
 
 
 class EinstellungenSeite(Seite):
@@ -14,15 +15,37 @@ class EinstellungenSeite(Seite):
 
         pause = Karte("Augenpause")
         self.intervall = self._zahl(1, 120, " Min.", einstellung("augenpause_intervall_min"))
-        self.intervall.valueChanged.connect(steuerung.intervall_setzen)
+        self.intervall.valueChanged.connect(
+            lambda wert: steuerung.intervall_setzen(AUGENPAUSE, wert)
+        )
         self.dauer = self._zahl(5, 300, " Sek.", einstellung("augenpause_dauer_s"))
-        self.dauer.valueChanged.connect(steuerung.dauer_setzen)
+        self.dauer.valueChanged.connect(
+            lambda wert: steuerung.einstellung_setzen("augenpause_dauer_s", wert)
+        )
         formular = QFormLayout()
         formular.setHorizontalSpacing(24)
         formular.setVerticalSpacing(10)
         formular.addRow("Erinnern alle (aktive Zeit)", self.intervall)
         formular.addRow("Dauer der Pause", self.dauer)
         pause.inhalt.addLayout(formular)
+
+        lang = Karte("Lange Pause")
+        self.lang_intervall = self._zahl(
+            15, 240, " Min.", einstellung("lange_pause_intervall_min")
+        )
+        self.lang_intervall.valueChanged.connect(
+            lambda wert: steuerung.intervall_setzen(LANGE_PAUSE, wert)
+        )
+        self.lang_dauer = self._zahl(1, 60, " Min.", einstellung("lange_pause_dauer_min"))
+        self.lang_dauer.valueChanged.connect(
+            lambda wert: steuerung.einstellung_setzen("lange_pause_dauer_min", wert)
+        )
+        formular = QFormLayout()
+        formular.setHorizontalSpacing(24)
+        formular.setVerticalSpacing(10)
+        formular.addRow("Erinnern alle (aktive Zeit)", self.lang_intervall)
+        formular.addRow("Dauer der Pause", self.lang_dauer)
+        lang.inhalt.addLayout(formular)
 
         allgemein = Karte("Allgemein")
         self.darstellung = QComboBox()
@@ -33,7 +56,8 @@ class EinstellungenSeite(Seite):
             lambda: steuerung.darstellung_setzen(self.darstellung.currentData())
         )
         self.darstellung.setFixedWidth(150)
-        self.autostart = QCheckBox("Mit Windows starten")
+        ohne_mausrad(self.darstellung)
+        self.autostart = Kaestchen("Mit Windows starten")
         self.autostart.setChecked(steuerung.system.autostart_aktiv())
         self.autostart.clicked.connect(steuerung.autostart_setzen)
         steuerung.autostart_geaendert.connect(self.autostart.setChecked)
@@ -45,11 +69,12 @@ class EinstellungenSeite(Seite):
         allgemein.inhalt.addLayout(formular)
 
         self.aufbau.addWidget(pause)
+        self.aufbau.addWidget(lang)
         self.aufbau.addWidget(allgemein)
         self.aufbau.addWidget(
             beschriftung(
-                "Alle Daten bleiben auf diesem PC. Gespeichert werden nur Zeiten, Pausen "
-                "und Einstellungen, keine Tasten, Fenstertitel oder Bildschirminhalte.",
+                "Alle Daten bleiben auf diesem PC. Gespeichert werden nur Zeiten, Pausen, "
+                "deine eigenen Einträge und Einstellungen, keine Tasten, Fenstertitel oder Bildschirminhalte.",
                 "Gedaempft",
             )
         )
@@ -62,6 +87,7 @@ class EinstellungenSeite(Seite):
         feld.setSuffix(einheit)
         feld.setValue(wert)
         feld.setFixedWidth(150)
+        ohne_mausrad(feld)
         # Sonst würde beim Tippen von "30" kurz "3" gelten.
         feld.setKeyboardTracking(False)
         return feld

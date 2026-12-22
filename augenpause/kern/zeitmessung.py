@@ -42,8 +42,10 @@ class Zeitmesser:
         gesperrt: bool = False,
         augenpause: bool = False,
         angehalten: bool = False,
+        leerlauf_grenze_s: float | None = None,
     ) -> Messung:
         """`uhr_s` ist eine monotone Uhr, damit Zeitumstellungen nicht stören."""
+        grenze = self.leerlauf_grenze_s if leerlauf_grenze_s is None else leerlauf_grenze_s
         vergangen = 0.0 if self._letzter is None else uhr_s - self._letzter
         self._letzter = uhr_s
 
@@ -53,7 +55,7 @@ class Zeitmesser:
             zustand = Zustand.GESPERRT
         elif augenpause:
             zustand = Zustand.AUGENPAUSE
-        elif leerlauf_s >= self.leerlauf_grenze_s:
+        elif leerlauf_s >= grenze:
             zustand = Zustand.LEERLAUF
         else:
             zustand = Zustand.AKTIV

@@ -13,9 +13,12 @@ from PySide6.QtWidgets import (
 
 from ..konfig import APP_NAME
 from ..steuerung import Steuerung
-from .bausteine import beschriftung
+from .bausteine import beschriftung, scrollbar
+from .seiten.augen_check import AugenCheckSeite
 from .seiten.einstellungen import EinstellungenSeite
 from .seiten.heute import HeuteSeite
+from .seiten.statistik import StatistikSeite
+from .seiten.zeitplan import ZeitplanSeite
 
 
 class Hauptfenster(QMainWindow):
@@ -24,8 +27,8 @@ class Hauptfenster(QMainWindow):
     def __init__(self, steuerung: Steuerung) -> None:
         super().__init__()
         self.setWindowTitle(APP_NAME)
-        self.resize(780, 540)
-        self.setMinimumSize(640, 500)
+        self.resize(940, 700)
+        self.setMinimumSize(760, 500)
 
         leiste = QWidget(objectName="Seitenleiste")
         leiste.setFixedWidth(190)
@@ -40,8 +43,17 @@ class Hauptfenster(QMainWindow):
         gruppe = QButtonGroup(self)
         self.heute = HeuteSeite(steuerung)
         self.einstellungen = EinstellungenSeite(steuerung)
-        for name, seite in (("Heute", self.heute), ("Einstellungen", self.einstellungen)):
-            nummer = self.stapel.addWidget(seite)
+        self.zeitplan = ZeitplanSeite(steuerung)
+        self.augen_check = AugenCheckSeite(steuerung)
+        self.statistik = StatistikSeite(steuerung)
+        for name, seite in (
+            ("Heute", self.heute),
+            ("Zeitplan", self.zeitplan),
+            ("Augen-Check", self.augen_check),
+            ("Statistik", self.statistik),
+            ("Einstellungen", self.einstellungen),
+        ):
+            nummer = self.stapel.addWidget(scrollbar(seite))
             knopf = QPushButton(name, objectName="Navigation", checkable=True)
             knopf.setChecked(nummer == 0)
             gruppe.addButton(knopf, nummer)

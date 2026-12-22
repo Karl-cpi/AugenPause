@@ -9,13 +9,13 @@ from PySide6.QtCore import QLibraryInfo, QLocale, QObject, QTranslator
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 
-from .daten.speicher import Speicher
+from .daten.speicher import AUGENPAUSE, LANGE_PAUSE, Speicher
 from .konfig import APP_NAME, NORMAL, STANDARD, TEST, Betriebsart, datenordner
 from .steuerung import Steuerung
 from .system import system_erstellen
 from .ui import design
 from .ui.hauptfenster import Hauptfenster
-from .ui.pausenfenster import Pausenfenster
+from .ui.meldungen import Hinweisfenster, Pausenfenster
 from .ui.tray import Tray
 
 
@@ -32,11 +32,21 @@ class Anwendung(QObject):
         self.steuerung.darstellung_geaendert.connect(design.darstellung_waehlen)
         self.fenster = Hauptfenster(self.steuerung)
         self.fenster.geschlossen.connect(self._fenster_geschlossen)
-        self.pause = Pausenfenster()
-        self.steuerung.augenpause_starten.connect(self.pause.starten)
-        self.pause.fertig.connect(self.steuerung.augenpause_gemacht)
-        self.pause.verschoben.connect(self.steuerung.augenpause_verschieben)
-        self.pause.uebersprungen.connect(self.steuerung.augenpause_ueberspringen)
+        self.pausen = {
+            AUGENPAUSE: Pausenfenster(
+                AUGENPAUSE, "Schau in die Ferne und blinzle 10-mal langsam"
+            ),
+            LANGE_PAUSE: Pausenfenster(LANGE_PAUSE, "Steh auf und beweg dich ein wenig"),
+        }
+        for pause in self.pausen.values():
+            pause.beendet.connect(self.steuerung.pause_beenden)
+        self.steuerung.pause_starten.connect(
+            lambda art, dauer_s: self.pausen[art].starten(dauer_s)
+        )
+        self.hinweis = Hinweisfenster()
+        self.steuerung.hinweis_geaendert.connect(self.hinweis.setzen)
+        self.hinweis.erledigt.connect(self.steuerung.hinweis_erledigen)
+        self.hinweis.verschoben.connect(self.steuerung.hinweis_verschieben)
         self.tray = Tray(self.steuerung)
         self.tray.oeffnen.connect(self.fenster.zeigen)
         self.tray.beenden.connect(app.quit)
@@ -110,7 +120,11 @@ def main() -> int:
     server.listen(kanal)
 
     speicher = Speicher(ordner / art.datenbank, STANDARD)
-    anwendung = Anwendung(app, system_erstellen(), speicher, art)
+    system = system_erstellen()
+    if getattr(sys, "frozen", False) and not art.testmodus and system.autostart_aktiv():
+        # Falls die .exe verschoben wurde, zeigt der Autostart sonst ins Leere.
+        system.autostart_setzen(True)
+    anwendung = Anwendung(app, system, speicher, art)
 
     def anfrage() -> None:
         server.nextPendingConnection().deleteLater()

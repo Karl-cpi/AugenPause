@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 1
+from ..kern.statistik import AugenCheck, Schlaf, Tageswerte
+
+SCHEMA_VERSION = 2
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS pc_zeit (
@@ -22,11 +24,30 @@ CREATE TABLE IF NOT EXISTS pausen (
     ergebnis TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS pausen_zeitpunkt ON pausen (zeitpunkt);
+CREATE TABLE IF NOT EXISTS schlaf (
+    tag TEXT PRIMARY KEY,
+    bett TEXT NOT NULL,
+    auf TEXT NOT NULL,
+    minuten INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS augen_check (
+    tag TEXT NOT NULL,
+    tageszeit TEXT NOT NULL,
+    muedigkeit INTEGER NOT NULL,
+    trockenheit INTEGER NOT NULL,
+    lid TEXT NOT NULL,
+    seite TEXT NOT NULL,
+    notiz TEXT NOT NULL,
+    PRIMARY KEY (tag, tageszeit)
+);
 CREATE TABLE IF NOT EXISTS einstellungen (
     schluessel TEXT PRIMARY KEY,
     wert TEXT NOT NULL
 );
 """
+
+AUGENPAUSE = "augenpause"
+LANGE_PAUSE = "lange_pause"
 
 GEMACHT = "gemacht"
 VERSCHOBEN = "verschoben"
@@ -76,6 +97,69 @@ class Speicher:
             (tag.isoformat(), art),
         )
         return dict(zeilen.fetchall())
+
+    # Schlaf und Augen-Check (je Tag bzw. Tageszeit ein Eintrag, erneutes Speichern ersetzt)
+
+    def schlaf_setzen(self, tag: date, schlaf: Schlaf) -> None:
+        with self._db:
+            self._db.execute(
+                "INSERT OR REPLACE INTO schlaf (tag, bett, auf, minuten) VALUES (?, ?, ?, ?)",
+                (tag.isoformat(), schlaf.bett, schlaf.auf, schlaf.minuten),
+            )
+
+    def check_setzen(self, tag: date, tageszeit: str, c: AugenCheck) -> None:
+        with self._db:
+            self._db.execute(
+                "INSERT OR REPLACE INTO augen_check "
+                "(tag, tageszeit, muedigkeit, trockenheit, lid, seite, notiz) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (tag.isoformat(), tageszeit, c.muedigkeit, c.trockenheit, c.lid, c.seite, c.notiz),
+            )
+
+    # Auswertung
+
+    def tageswerte(self, von: date, bis: date) -> list[Tageswerte]:
+        """Alle Tage von `von` bis `bis` einschließlich, auch Tage ohne Daten."""
+        anzahl = (bis - von).days + 1
+        tage = {
+            tag.isoformat(): Tageswerte(tag)
+            for tag in (von + timedelta(days=i) for i in range(anzahl))
+        }
+        grenzen = (von.isoformat(), bis.isoformat())
+        lesen = self._db.execute
+        for tag, sekunden in lesen(
+            "SELECT tag, sekunden FROM pc_zeit WHERE tag BETWEEN ? AND ?", grenzen
+        ):
+            tage[tag].pc_zeit_s = sekunden
+        for tag, art, ergebnis, zahl in lesen(
+            "SELECT substr(zeitpunkt, 1, 10) AS tag, art, ergebnis, COUNT(*) FROM pausen "
+            "WHERE tag BETWEEN ? AND ? GROUP BY tag, art, ergebnis",
+            grenzen,
+        ):
+            tage[tag].pausen.setdefault(art, {})[ergebnis] = zahl
+        for tag, *werte in lesen(
+            "SELECT tag, bett, auf, minuten FROM schlaf WHERE tag BETWEEN ? AND ?", grenzen
+        ):
+            tage[tag].schlaf = Schlaf(*werte)
+        for tag, tageszeit, *werte in lesen(
+            "SELECT tag, tageszeit, muedigkeit, trockenheit, lid, seite, notiz "
+            "FROM augen_check WHERE tag BETWEEN ? AND ?",
+            grenzen,
+        ):
+            tage[tag].checks[tageszeit] = AugenCheck(*werte)
+        return list(tage.values())
+
+    def alle_tage(self) -> list[Tageswerte]:
+        """Alle Tage, für die es Daten gibt."""
+        erster, letzter = self._db.execute(
+            "SELECT MIN(tag), MAX(tag) FROM ("
+            "SELECT tag FROM pc_zeit UNION SELECT substr(zeitpunkt, 1, 10) FROM pausen "
+            "UNION SELECT tag FROM schlaf UNION SELECT tag FROM augen_check)"
+        ).fetchone()
+        if erster is None:
+            return []
+        tage = self.tageswerte(date.fromisoformat(erster), date.fromisoformat(letzter))
+        return [t for t in tage if not t.leer]
 
     # Einstellungen
 
